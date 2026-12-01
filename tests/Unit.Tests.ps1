@@ -2756,6 +2756,15 @@ Describe 'Format-TaskResult (LastTaskResult decoding)' {
         # 0x80070002 comes back from Get-ScheduledTaskInfo as the Int32 -2147024894.
         Format-TaskResult -2147024894 | Should -Be 'Exit code 0x80070002'
     }
+    It "explains an exit code that is a Win32 error with Windows' own message" {
+        # A script can exit with e.g. 1244 (ERROR_NOT_AUTHENTICATED) so that the result says
+        # what went wrong. The wording follows the OS language, so only the shape is checked.
+        Format-TaskResult 1244 | Should -Match '^\D.+ \(0x4DC\)$'
+        Format-TaskResult 21 | Should -Match '^\D.+ \(0x15\)$'
+    }
+    It 'keeps hex for an exit code Windows has no message for' {
+        Format-TaskResult 0xFFFE | Should -Be 'Exit code 0x0000FFFE'
+    }
 }
 
 Describe 'Test-ToolkitTaskVisible (default scope excludes \Microsoft)' {

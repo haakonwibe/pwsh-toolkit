@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
   - **What it judges.** The properties Intune holds for the device now, the way Preview devices does, not the record of its last check-in. That record (`getAssignmentFiltersStatusDetails`, behind the device's Filter evaluation tab) was the first choice. Tried against a live tenant, it came back empty for every filtered assignment of a device that had them, and the device-wide form of the call was refused. Filters on managed-app assignments judge the app rather than the device, so they're left unchecked. `-User` checks none, since each of a user's devices can answer differently.
   - **Failures.** A filter that can't be checked is named in a warning and its rows stay unmarked. The other filters are still checked. A device with no Intune record gets a warning saying so, and nothing is checked.
 
+### Changed
+
+- `task` shows Windows' own message for a last-run result it has no label for. A task that last exited with 21 now reads "The device is not ready (0x15)" instead of `Exit code 0x00000015`.
+  - **Why.** A script can choose its exit codes so the result explains itself, such as 1244 for "not authenticated" or 1460 for a timeout. Task Scheduler's own window shows Windows' message for those codes, but `task` showed hex.
+  - **How.** A code below 0x10000 that has no label of its own is looked up with `Win32Exception`, so the message comes in the OS language. HRESULTs such as `0x80070002`, and codes Windows has no message for, stay in hex. The existing labels (`0x1`, `0x2`, `0xA` and the `0x4130x` family) are unchanged.
+
 ## [0.8.0] - 2026-11-19
 
 ### Added

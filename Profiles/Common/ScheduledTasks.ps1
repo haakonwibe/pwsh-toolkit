@@ -43,8 +43,11 @@ function Format-TaskResult {
         Decode a scheduled task's LastTaskResult code into a readable string.
     .DESCRIPTION
         Maps the common Task Scheduler codes — 0 (success), the 0x4130x status
-        family, and a few generic Win32 errors — to plain text; unknown codes are
-        shown as their unsigned 32-bit hex. Pure and unit-testable.
+        family, and a few generic Win32 errors — to plain text. Any other code
+        below 0x10000 is a script's exit code; when Windows has a message for it
+        as a Win32 error, that message is shown (scripts can pick such codes on
+        purpose, e.g. 1244 for "not authenticated"). The rest are shown as their
+        unsigned 32-bit hex. Pure and unit-testable.
     #>
     [OutputType([string])]
     param([Parameter(Mandatory)][long] $Code)
@@ -61,7 +64,11 @@ function Format-TaskResult {
         0x1     { 'Generic failure (incorrect function)' }
         0x2     { 'File not found' }
         0xA     { 'Environment is incorrect' }
-        default { 'Exit code 0x{0:X8}' -f $u }
+        default {
+            $message = if ($u -lt 0x10000) { ([System.ComponentModel.Win32Exception]::new([int]$u)).Message }
+            if ($message -and $message -notmatch '^Unknown error') { '{0} (0x{1:X})' -f $message.TrimEnd('.'), $u }
+            else { 'Exit code 0x{0:X8}' -f $u }
+        }
     }
 }
 
