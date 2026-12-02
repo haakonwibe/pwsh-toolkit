@@ -184,7 +184,13 @@ function Invoke-PwshSmokeTest {
     if ($got -ne $Expected) { throw "smoke: $got <> $Expected" }
     if ($script:H.FailSmokeFor -eq $Expected -and $Exe -like '*\7\pwsh.exe') { throw "smoke: $Expected broke after the switch" }
 }
-function Get-PwshProcessUsing { param([string[]] $Prefix) $null = $Prefix; $script:H.Procs }
+function Get-PwshProcessUsing {
+    # Filters the fake processes by folder like the real one, so a test can
+    # tell which folders a caller waits on.
+    param([string[]] $Prefix)
+    $pre = @($Prefix | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' })
+    @($script:H.Procs | Where-Object { $p = $_.Path; @($pre | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
+}
 function Get-PwshMsiRegistration { $script:H.Msi }
 function Test-PwshIsAdmin { $true }
 function Set-PwshMachinePath { param([string] $Entry, [switch] $Remove) $script:H.Calls.Add("path:${Entry}:$Remove"); $true }
@@ -315,7 +321,30 @@ $script:H.Procs = @([pscustomobject]@{ Id = 1; Name = 'pwsh.exe'; Path = "$($ctx
 CheckThrows 'uninstall refuses while pwsh runs from it' { Invoke-PwshUninstall -Ctx $ctx } '*still running*'
 $script:H.Procs = @()
 
-foreach ($r in @($root, $root2, $root3, $fakeCache)) { Remove-PwshTree $r }
+# The 7.6 MSI installed over pwshup. It uses the same 7 path, PATH entry and
+# App Paths key, and the shell running pwshup -Uninstall runs from its 7.
+$root4 = New-TempRoot
+$ctx4 = New-PwshContext -InstallRoot $root4
+$null = Invoke-PwshInstall -Ctx $ctx4 -SourceScript $scriptPath 6>&1
+$script:H.Msi = @('PowerShell 7-x64 7.6.10.0')
+CheckThrows 'uninstall stops if an MSI is registered while 7 is still the link' { Invoke-PwshUninstall -Ctx $ctx4 } '*MSI is installed*still the updater*'
+Check '...and leaves the link and pwshup in place' { (Test-PwshReparsePoint $ctx4.Link) -and (Test-Path -LiteralPath $ctx4.Work) }
+Remove-PwshLink $ctx4.Link
+$null = New-Item -ItemType Directory -Path $ctx4.Link
+Set-Content -LiteralPath "$($ctx4.Link)\pwsh.exe" -Value 'msi'
+$statusText = (Show-PwshStatus -Ctx $ctx4 -Offline 6>&1 | Out-String)
+Check 'status: names the left-over updater once an MSI owns 7' { $statusText -like '*left over*' -and $statusText -like '*pwshup -Uninstall*' -and $statusText -notlike '*pwshup -Install*' }
+$script:H.Procs = @([pscustomobject]@{ Id = 7; Name = 'pwsh.exe'; Path = "$($ctx4.Versions)\7.6.6\pwsh.exe" })
+CheckThrows "uninstall after an MSI took 7 still waits for pwsh in pwshup's own versions" { Invoke-PwshUninstall -Ctx $ctx4 } '*still running*'
+$script:H.Procs = @([pscustomobject]@{ Id = 8; Name = 'pwsh.exe'; Path = "$($ctx4.Link)\pwsh.exe" })
+$script:H.Calls.Clear()
+Check "uninstall after an MSI took 7 doesn't wait for the MSI's pwsh" { $script:uninstallText = (Invoke-PwshUninstall -Ctx $ctx4 6>&1 | Out-String); $true }
+Check '...removes pwshup, its task and its shortcut' { $c = $script:H.Calls -join '|'; -not (Test-Path -LiteralPath $ctx4.Work) -and $c -like '*task:unregister*' -and $c -like '*shortcut:*:True*' }
+Check "...leaves the MSI's 7, PATH entry and App Paths key alone" { (Test-Path -LiteralPath "$($ctx4.Link)\pwsh.exe") -and @($script:H.Calls | Where-Object { $_ -like 'path:*' -or $_ -like 'apppath:*' }).Count -eq 0 }
+Check '...and says why' { $script:uninstallText -like '*real folder now*' }
+$script:H.Procs = @(); $script:H.Msi = @()
+
+foreach ($r in @($root, $root2, $root3, $root4, $fakeCache)) { Remove-PwshTree $r }
 
 # ================= Report =================
 foreach ($f in $script:failures) { Write-Host "FAIL: $f" }

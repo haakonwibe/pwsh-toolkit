@@ -28,13 +28,22 @@ function Get-PwshUpdateWarning {
         -Days old, or when an update has been staged that long - it waits for
         every pwsh window to close, which a machine that never reboots and
         never closes its terminal may not do. Pure, so it's unit-testable.
+
+        -Superseded says the 7 folder is no longer the updater's link (an MSI
+        has taken it over). The nightly run then stops at its MSI check for
+        good, so that is said at once, pointing at the cleanup, rather than
+        after a week as an unexplained stall.
     #>
     [OutputType([string])]
     param(
         [Parameter(Mandatory)] $State,
         [datetime] $Now = (Get-Date),
-        [int] $Days = 7
+        [int] $Days = 7,
+        [switch] $Superseded
     )
+    if ($Superseded) {
+        return "pwshup's updater is left over: PowerShell 7 is no longer its install (an MSI?) - pwshup -Uninstall removes it."
+    }
     # Stamps arrive as ISO strings (written by 5.1) or, once pwsh's
     # ConvertFrom-Json has seen them, as DateTime - [datetime] takes both.
     $age = {
@@ -202,13 +211,18 @@ function Read-PwshUpdateState {
     } finally { $doc.Dispose() }
 }
 
-# Startup: one line, only when the unattended updater has stalled. Costs one
-# small file read, and nothing at all when pwshup isn't installed.
+# Startup: one line, only when the unattended updater has stalled or been left
+# behind by an MSI. Costs one small file read and one attribute read, and
+# nothing at all when pwshup isn't installed.
 $pwshupStateFile = Join-Path $script:PwshUpdateRoot 'pwshup\state\state.json'
 if ([IO.File]::Exists($pwshupStateFile)) {
     try {
-        $pwshupWarning = Get-PwshUpdateWarning -State (Read-PwshUpdateState -Json ([IO.File]::ReadAllText($pwshupStateFile)))
+        # A real 7 folder, not the updater's junction: an MSI has taken it over.
+        $pwshupLink = Join-Path $script:PwshUpdateRoot '7'
+        $pwshupSuperseded = [IO.Directory]::Exists($pwshupLink) -and
+            -not ([IO.File]::GetAttributes($pwshupLink) -band [IO.FileAttributes]::ReparsePoint)
+        $pwshupWarning = Get-PwshUpdateWarning -State (Read-PwshUpdateState -Json ([IO.File]::ReadAllText($pwshupStateFile))) -Superseded:$pwshupSuperseded
         if ($pwshupWarning) { Write-Host "  $pwshupWarning" -ForegroundColor DarkYellow }
     } catch { Write-Verbose "pwshup: couldn't read $pwshupStateFile ($_)" }
 }
-Remove-Variable pwshupStateFile, pwshupWarning -ErrorAction Ignore
+Remove-Variable pwshupStateFile, pwshupLink, pwshupSuperseded, pwshupWarning -ErrorAction Ignore

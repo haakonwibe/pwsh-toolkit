@@ -24,6 +24,15 @@ All notable changes to this project are documented here. The format follows
   - **Why.** A script can choose its exit codes so the result explains itself, such as 1244 for "not authenticated" or 1460 for a timeout. Task Scheduler's own window shows Windows' message for those codes, but `task` showed hex.
   - **How.** A code below 0x10000 that has no label of its own is looked up with `Win32Exception`, so the message comes in the OS language. HRESULTs such as `0x80070002`, and codes Windows has no message for, stay in hex. The existing labels (`0x1`, `0x2`, `0xA` and the `0x4130x` family) are unchanged.
 
+### Fixed
+
+- `pwshup -Uninstall` removes only the updater once a PowerShell 7 MSI has taken over `C:\Program Files\PowerShell\7`.
+  - **Why.** The 7.6 MSI uses the same folder, PATH entry and App Paths key as pwshup. Uninstalling after the MSI went in removed the MSI's PATH entry and its App Paths key. The PATH match ignores a trailing backslash, so pwshup's `…\7` and the MSI's `…\7\` count as one entry. It also refused to run without `-Force`, because the shell calling it runs from `7`.
+  - **How.** When `7` is a real folder rather than pwshup's link, uninstall leaves it, the PATH entry and the App Paths key alone. It waits only for pwsh running from pwshup's own version folders. If an MSI is registered while `7` is still the link, the MSI may have installed into `pwshup\versions`, so uninstall stops and says how to proceed instead of deleting those files.
+- The startup line and `pwshup` status name an updater left behind by an MSI.
+  - **Why.** Once an MSI owns `7`, the nightly run stops at its MSI check every night. A week later the profile reported a stall ("hasn't completed a check in N days - run pwshup to see why"), and `pwshup` then said only "not installed by pwshup".
+  - **How.** When `pwshup\state\state.json` exists but `7` is a plain folder, the startup line says the updater is left over and points at `pwshup -Uninstall`, from the first shell on rather than after a week. Status says the same instead of suggesting `pwshup -Install`. The check costs one attribute read, and only on machines that have the state file. The README has a new "Moving to the MSI instead" section.
+
 ## [0.8.0] - 2026-11-19
 
 ### Added

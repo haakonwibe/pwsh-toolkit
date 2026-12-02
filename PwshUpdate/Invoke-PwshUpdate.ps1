@@ -399,6 +399,14 @@ function New-PwshJunction {
     $null = New-Item -ItemType Junction -Path $Path -Value $Target
 }
 
+function Test-PwshLinkTaken {
+    # 7 is a real folder rather than our junction: something else, usually the
+    # 7.6 MSI, has taken the path over. Then 7, the PATH entry and the App
+    # Paths key - all the same path the MSI uses - are no longer ours.
+    param([Parameter(Mandatory)] $Ctx)
+    [bool]((Get-PwshItem $Ctx.Link) -and -not (Test-PwshReparsePoint $Ctx.Link))
+}
+
 function Get-PwshLinkTarget {
     # 5.1 returns the target as a one-element array, 7 as a string.
     param([Parameter(Mandatory)][string] $Path)
@@ -1125,14 +1133,29 @@ function Invoke-PwshUninstall {
     param([Parameter(Mandatory)] $Ctx, [switch] $Force)
     Assert-PwshAdmin
     Assert-PwshRoot $Ctx
-    $users = @(Get-PwshProcessUsing -Prefix @($Ctx.Link, $Ctx.Versions))
+    # Once an MSI owns 7, the pwsh running from it isn't ours to wait for, and
+    # 7's PATH entry and App Paths key are the MSI's (the PATH match ignores a
+    # trailing backslash, so ours and the MSI's are one entry).
+    $taken = Test-PwshLinkTaken $Ctx
+    if (-not $taken -and (Test-PwshReparsePoint $Ctx.Link)) {
+        $msi = @(Get-PwshMsiRegistration)
+        if ($msi.Count -gt 0) {
+            throw "A PowerShell 7 MSI is installed ($($msi -join ', ')) but $($Ctx.Link) is still the updater's link, so the MSI's files may be inside $($Ctx.Versions). Uninstall the MSI, run this again, then reinstall the MSI."
+        }
+    }
+    $watch = if ($taken) { @($Ctx.Versions) } else { @($Ctx.Link, $Ctx.Versions) }
+    $users = @(Get-PwshProcessUsing -Prefix $watch)
     if ($users.Count -gt 0 -and -not $Force) {
         throw ("pwsh is still running from here: " + (($users | Select-Object -First 5 | ForEach-Object { "$($_.Name) ($($_.Id))" }) -join ', ') + '. Close it, or use -Force.')
     }
     $exe = Join-Path $Ctx.Link 'pwsh.exe'
     Unregister-PwshTask
-    if (Set-PwshMachinePath -Entry $Ctx.Link -Remove) { Write-Host "  Removed $($Ctx.Link) from the machine PATH." }
-    Set-PwshAppPath -Exe $exe -Remove
+    if ($taken) {
+        Write-Host "  $($Ctx.Link) is a real folder now (an MSI install?); left it, its PATH entry and App Paths key alone." -ForegroundColor DarkGray
+    } else {
+        if (Set-PwshMachinePath -Entry $Ctx.Link -Remove) { Write-Host "  Removed $($Ctx.Link) from the machine PATH." }
+        Set-PwshAppPath -Exe $exe -Remove
+    }
     Set-PwshShortcut -Exe $exe -Remove
     if (Test-PwshReparsePoint $Ctx.Link) { Remove-PwshLink $Ctx.Link }
     try {
@@ -1163,11 +1186,19 @@ function Show-PwshStatus {
     $installed = (Test-PwshReparsePoint $Ctx.Link) -and (Test-Path -LiteralPath $Ctx.Work)
     if (-not $installed) {
         & $row 'PowerShell 7' 'not installed by pwshup' 'Yellow'
-        if ((Get-PwshItem $Ctx.Link) -and -not (Test-PwshReparsePoint $Ctx.Link)) {
+        $taken = Test-PwshLinkTaken $Ctx
+        if ($taken) {
             & $row '' "$($Ctx.Link) is a plain folder (an MSI install or its leftovers)." 'DarkGray'
         }
         if ($PSHOME -like '*\WindowsApps\*') { & $row 'This shell' 'the Store build (per-user only)' 'DarkGray' }
-        & $row '' 'pwshup -Install sets up the systemwide ZIP install.' 'Cyan'
+        if ($taken -and (Test-Path -LiteralPath $Ctx.Work)) {
+            # The nightly run stops at its MSI check from now on; say so here,
+            # since this is where the profile's startup line sends people.
+            & $row 'Updater' "left over in $($Ctx.Work), with nothing to update" 'Yellow'
+            & $row '' "pwshup -Uninstall removes it and leaves $($Ctx.Link) alone." 'Cyan'
+        } else {
+            & $row '' 'pwshup -Install sets up the systemwide ZIP install.' 'Cyan'
+        }
         Write-Host ''
         return
     }

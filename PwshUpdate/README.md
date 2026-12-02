@@ -69,9 +69,9 @@ C:\Program Files\PowerShell\
 | `pwshup -Install` | One-time setup, described above. First it moves an **empty** leftover `7` folder (debris from a removed MSI) aside to `7.debris-<date>`; one that holds files stops the install. Re-running it refreshes the installed updater copy. `-HealthcheckUrl <url>` makes the nightly run ping a Healthchecks-style URL (`<url>/fail` on failure). |
 | `pwshup -Update` | Check and apply now. `-Version 7.6.5` installs an exact version (may downgrade); `-AllowMajor` accepts 8.x; `-Force` switches with pwsh windows open. |
 | `pwshup -Rollback` | Back to the previous version; the one you left is marked bad. `pwshup -Update -Version <it>` brings it back deliberately. |
-| `pwshup -Uninstall` | Removes the task, PATH entry, App Paths key, shortcut, the `7` junction and `pwshup\`. `Modules\` and `Scripts\` stay. |
+| `pwshup -Uninstall` | Removes the task, PATH entry, App Paths key, shortcut, the `7` junction and `pwshup\`. `Modules\` and `Scripts\` stay. If an MSI has since replaced the `7` link with its own folder, it removes only the task, the shortcut and `pwshup\`: `7`, the PATH entry and the App Paths key are the MSI's now. |
 
-The profile prints one line at startup if no check has succeeded for 7 days, or an update has waited 7 days for pwsh windows to close. The job runs at 03:00, so a failure would otherwise go unnoticed.
+The profile prints one line at startup if no check has succeeded for 7 days, or an update has waited 7 days for pwsh windows to close. The job runs at 03:00, so a failure would otherwise go unnoticed. If `7` has become a plain folder while `pwshup\` is still there, the line says the updater is left over and points at `pwshup -Uninstall`, from the first shell on.
 
 ## Moving over from the Store build
 
@@ -81,6 +81,14 @@ The profile prints one line at startup if no check has succeeded for 7 days, or 
 2. Re-point those tasks at `C:\Program Files\PowerShell\7\pwsh.exe`.
 3. From the new pwsh (not a Store one): `Get-AppxPackage Microsoft.PowerShell | Remove-AppxPackage`.
 4. If Windows Terminal's default profile was the Store PowerShell, pick the new one.
+
+## Moving to the MSI instead
+
+The 7.6 MSI is a reasonable alternative if 7.6 is enough: it's systemwide, 7.6 is an LTS release, and Microsoft Update patches it. It never moves past 7.6, since there is no 7.7 MSI.
+
+1. Install the MSI. It takes over `C:\Program Files\PowerShell\7`, and the nightly run stops at its MSI check from then on.
+2. `pwshup -Uninstall` removes the updater: the task, the shortcut and `pwshup\`. It leaves `7`, the PATH entry and the App Paths key to the MSI. If the MSI went in *through* the `7` link instead of replacing it, the command stops, because the MSI's files may be inside `pwshup\versions`. In that case, uninstall the MSI, run `pwshup -Uninstall`, then reinstall the MSI.
+3. `winget pin add --id Microsoft.PowerShell`. winget's package is the per-user Store build, so without the pin `winget upgrade --all` treats 7.7 as an upgrade for the MSI and would add a Store install next to it.
 
 ## Safety notes (for anyone changing the script)
 

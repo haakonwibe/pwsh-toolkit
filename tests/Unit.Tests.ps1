@@ -920,6 +920,16 @@ Describe 'pwshup (profile side)' {
         Get-PwshUpdateWarning -State ([pscustomobject]@{ LastSuccess = $null; Staged = $null; StagedAt = $null }) | Should -BeNullOrEmpty
     }
 
+    It 'points at pwshup -Uninstall as soon as an MSI has taken the 7 folder' {
+        # The nightly run stops at its MSI check for good, so the stamp is
+        # still fresh on day one; the cause, not a stall, is what to report.
+        $now = Get-Date
+        $state = [pscustomobject]@{ LastSuccess = $now.AddDays(-1).ToUniversalTime().ToString('o'); Staged = $null; StagedAt = $null }
+        Get-PwshUpdateWarning -State $state -Now $now -Superseded | Should -BeLike '*left over*pwshup -Uninstall*'
+        $state.LastSuccess = $now.AddDays(-14).ToUniversalTime().ToString('o')
+        Get-PwshUpdateWarning -State $state -Now $now -Superseded | Should -Not -BeLike "*hasn't completed*"
+    }
+
     Context 'Get-PwshupInvocation' {
         BeforeAll {
             $script:pwRoot = Join-Path ([IO.Path]::GetTempPath()) ('pwshup-ut-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
